@@ -102,7 +102,13 @@ async function refreshStatus(pi: ExtensionAPI, ctx: ExtensionContext, state: Ses
 
 async function resolveProduction(git: Git, config: GitFlowConfig): Promise<string> {
   if (config.productionBranch.trim()) return config.productionBranch.trim();
-  return (await git.remoteDefaultBranch()) ?? "master";
+  const detected = await git.remoteDefaultBranch();
+  if (detected) return detected;
+  // Sem remoto: usa a convenção local (main, senão master) em vez de adivinhar pela branch atual.
+  const locals = await git.localBranches();
+  if (locals.includes("main")) return "main";
+  if (locals.includes("master")) return "master";
+  return "master";
 }
 
 function availableBranches(locals: string[], remotes: string[]): string[] {
