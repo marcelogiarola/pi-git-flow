@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1] - 2026-12-04
+
+- Corrige `/merge`: `gh pr view` não aceita `--head`, então um PR aberto era
+  tratado como inexistente. A busca passou a usar `gh pr list --head`.
+- `/pr` usa o assunto do primeiro commit como título e lista os commits no corpo,
+  em vez de herdar o nome da branch no título.
+
 ## [0.2.0] - 2026-12-04
 
 - Novo `/merge`: mergeia o PR da branch atual (squash por padrão), confirma antes,

@@ -24,7 +24,7 @@ master (produção)  ◄── homolog (homologação)  ◄── dev (desenvolv
 | `/feature <nome> [--from <base>]` | Cria a branch da tarefa a partir de `dev` (ou da base pedida) e registra a origem para o PR. |
 | `/commit [mensagem]` | Prepara tudo e commita; sem mensagem, gera a mensagem a partir do último texto do assistente e dos arquivos preparados. |
 | `/push` | `git push -u origin HEAD`; branch protegida pede confirmação. |
-| `/pr` | Abre PR com `gh` na base de origem da feature (ou `prBase`). |
+| `/pr` | Abre PR com `gh` na base de origem da feature (ou `prBase`); título = assunto do primeiro commit, corpo = lista de commits. |
 | `/merge [--merge\|--rebase\|--admin]` | Mergeia o PR da branch atual (squash por padrão), volta para a base, faz `pull --ff-only` e apaga a branch local. |
 | `/gitflow` | Mostra branch, base, configuração e o que está pendente para o próximo checkpoint. |
 

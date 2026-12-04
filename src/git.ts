@@ -130,6 +130,12 @@ export class Git {
     return this.run(["branch", "-d", branch]);
   }
 
+  /** Assuntos dos commits de `base..HEAD`, do mais antigo para o mais novo. */
+  async commitSubjects(base: string): Promise<string[]> {
+    const result = await this.run(["log", "--reverse", "--format=%s", `${base}..HEAD`]);
+    return result.ok ? result.stdout.split(/\r?\n/).filter(Boolean) : [];
+  }
+
   async revParse(ref: string): Promise<string | undefined> {
     const result = await this.run(["rev-parse", "--short", ref]);
     return result.ok && result.stdout ? result.stdout : undefined;

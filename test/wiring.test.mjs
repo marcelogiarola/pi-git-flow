@@ -93,6 +93,35 @@ async function bootstrap(pi, ctx) {
   for (const handler of pi.handlers.get('session_start') ?? []) await handler({ reason: 'startup' }, ctx);
 }
 
+
+function ghScript(pi, prs) {
+  const calls = [];
+  const original = pi.exec;
+  pi.exec = async (command, args = [], options = {}) => {
+    calls.push([command, ...args].join(' '));
+    if (command !== 'gh') return original(command, args, options);
+    if (args[0] === 'pr' && args[1] === 'list') return { stdout: JSON.stringify(prs), stderr: '', code: 0, killed: false, truncated: false };
+    if (args[0] === 'pr' && args[1] === 'merge') return { stdout: 'merged', stderr: '', code: 0, killed: false, truncated: false };
+    if (args[0] === 'pr' && args[1] === 'create') return { stdout: 'https://github.com/x/y/pull/9', stderr: '', code: 0, killed: false, truncated: false };
+    return { stdout: '', stderr: '', code: 0, killed: false, truncated: false };
+  };
+  return calls;
+}
+
+async function featureWithCommit() {
+  const cwd = await makeRepo();
+  await git(cwd, 'switch', '-q', '-c', 'feature/2026-12-04-teste');
+  await writeFile(join(cwd, 'novo.txt'), 'conteudo\n');
+  await git(cwd, 'add', '-A');
+  await git(cwd, 'commit', '-q', '-m', 'chore: commit da feature');
+  // upstream de verdade: um repositório bare como origin, para `@{u}` resolver
+  const bare = await mkdtemp(join(tmpdir(), 'pi-git-flow-origin-'));
+  await run('git', ['init', '--bare', '-q', bare]);
+  await git(cwd, 'remote', 'add', 'origin', bare);
+  await git(cwd, 'push', '-q', '-u', 'origin', 'HEAD');
+  return cwd;
+}
+
 test('registra os cinco comandos e a trava', async () => {
   const pi = fakePi();
   extension(pi);
@@ -250,4 +279,48 @@ test('/merge exige upstream', async () => {
   await pi.commands.get('feature').handler('merge sem push', ctx);
   await pi.commands.get('merge').handler('', ctx);
   assert.ok(ctx.notes.some((note) => /não tem upstream/.test(note.message)));
+});
+
+test('/merge encontra o PR e faz squash, volta para a base e apaga a branch', async () => {
+  const cwd = await featureWithCommit();
+  const pi = fakePi();
+  extension(pi);
+  const ctx = fakeCtx(cwd);
+  await bootstrap(pi, ctx);
+
+  const calls = ghScript(pi, [{ number: 7, url: 'https://github.com/x/y/pull/7', title: 'T', baseRefName: 'dev' }]);
+  await pi.commands.get('merge').handler('', ctx);
+
+  assert.ok(calls.some((call) => call === 'gh pr list --head feature/2026-12-04-teste --state open --limit 1 --json number,url,title,baseRefName'));
+  assert.ok(calls.some((call) => call === 'gh pr merge 7 --squash --delete-branch'));
+  assert.equal(await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
+  assert.ok(ctx.notes.some((note) => /PR #7 mergeado/.test(note.message)));
+  const branches = await git(cwd, 'branch', '--format=%(refname:short)');
+  assert.equal(branches.includes('feature/2026-12-04-teste'), false);
+});
+
+test('/merge avisa quando não existe PR aberto', async () => {
+  const cwd = await featureWithCommit();
+  const pi = fakePi();
+  extension(pi);
+  const ctx = fakeCtx(cwd);
+  await bootstrap(pi, ctx);
+
+  ghScript(pi, []);
+  await pi.commands.get('merge').handler('', ctx);
+  assert.ok(ctx.notes.some((note) => /nenhum PR aberto/.test(note.message)));
+});
+
+test('/pr usa o assunto do commit como título', async () => {
+  const cwd = await featureWithCommit();
+  const pi = fakePi();
+  extension(pi);
+  const ctx = fakeCtx(cwd);
+  await bootstrap(pi, ctx);
+
+  const calls = ghScript(pi, []);
+  await pi.commands.get('pr').handler('', ctx);
+  const create = calls.find((call) => call.startsWith('gh pr create'));
+  assert.ok(create, 'pr create foi chamado');
+  assert.match(create, /--title chore: commit da feature/);
 });

@@ -1,6 +1,6 @@
 {
   "name": "pi-git-flow",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Fluxo git para o pi: branch por tarefa (feature/*), commit automático em checkpoints com Conventional Commits, push/PR sob demanda e travas para operações destrutivas.",
   "keywords": ["pi-package", "pi-extension", "git"],
   "license": "MIT",

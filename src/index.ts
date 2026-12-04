@@ -306,6 +306,27 @@ async function runPush(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: Se
   ctx.ui.notify(`git-flow: ${branch} enviada para origin${result.stdout ? ` (${tail(result.stdout, 160)})` : ""}.`, "info");
 }
 
+type OpenPr = { number: number; url: string; title: string; baseRefName: string };
+
+/**
+ * PR aberto da branch. Usa `gh pr list --head`, que aceita o filtro: `gh pr view`
+ * não tem a flag `--head` e falharia como "nenhum PR" mesmo com PR aberto.
+ */
+async function findOpenPr(pi: ExtensionAPI, cwd: string, branch: string): Promise<OpenPr | undefined> {
+  const list = await pi.exec(
+    "gh",
+    ["pr", "list", "--head", branch, "--state", "open", "--limit", "1", "--json", "number,url,title,baseRefName"],
+    { cwd, timeout: 60_000 },
+  );
+  if (list.code !== 0) return undefined;
+  try {
+    const prs = JSON.parse(list.stdout) as OpenPr[];
+    return Array.isArray(prs) && prs.length > 0 ? prs[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function runPr(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: SessionState): Promise<void> {
   const git = new Git(pi, state.cwd);
   if (!(await git.isRepo())) {
@@ -339,15 +360,24 @@ async function runPr(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: Sess
     return;
   }
 
-  const create = await pi.exec("gh", ["pr", "create", "--fill", "--base", base, "--head", branch], { cwd: state.cwd, timeout: 120_000 });
+  // `--fill` deriva o título do nome da branch quando há vários commits; usar o
+  // assunto do primeiro commit deixa o título igual ao que o histórico já diz.
+  const subjects = await git.commitSubjects(base);
+  const title = subjects[0] ?? branch;
+  const body = subjects.length > 0 ? subjects.map((subject) => `- ${subject}`).join("\n") : `Branch ${branch}.`;
+
+  const create = await pi.exec("gh", ["pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body], {
+    cwd: state.cwd,
+    timeout: 120_000,
+  });
   if (create.code === 0) {
     ctx.ui.notify(`git-flow: PR criado para ${base}: ${tail(create.stdout, 240)}`, "info");
     return;
   }
 
-  const view = await pi.exec("gh", ["pr", "view", "--json", "url", "-q", ".url", "--head", branch], { cwd: state.cwd, timeout: 60_000 });
-  if (view.code === 0 && view.stdout.trim()) {
-    ctx.ui.notify(`git-flow: PR já existe: ${view.stdout.trim()}`, "warning");
+  const existing = await findOpenPr(pi, state.cwd, branch);
+  if (existing) {
+    ctx.ui.notify(`git-flow: PR já existe: ${existing.url}`, "warning");
     return;
   }
   ctx.ui.notify(`git-flow: falha ao abrir PR: ${tail(create.stderr || create.stdout)}`, "error");
@@ -381,24 +411,9 @@ async function runMerge(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCon
     return;
   }
 
-  const view = await pi.exec("gh", ["pr", "view", "--json", "number,url,title,baseRefName,state", "--head", branch], {
-    cwd: state.cwd,
-    timeout: 60_000,
-  });
-  if (view.code !== 0) {
+  const pr = await findOpenPr(pi, state.cwd, branch);
+  if (!pr) {
     ctx.ui.notify(`git-flow: nenhum PR aberto para ${branch}; rode /pr antes.`, "warning");
-    return;
-  }
-
-  let pr: { number: number; url: string; title: string; baseRefName: string; state: string };
-  try {
-    pr = JSON.parse(view.stdout) as typeof pr;
-  } catch {
-    ctx.ui.notify("git-flow: não consegui ler os dados do PR.", "error");
-    return;
-  }
-  if (pr.state !== "OPEN") {
-    ctx.ui.notify(`git-flow: o PR #${pr.number} está ${pr.state.toLowerCase()}.`, "warning");
     return;
   }
 
