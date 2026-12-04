@@ -35,6 +35,17 @@ export function commonScope(paths: string[]): string | undefined {
   return heads.every((head) => head === first) ? first.replace(/^\./, "") || undefined : undefined;
 }
 
+const ABSOLUTE_PATH = /(?:[A-Za-z]:[\\/]|\/(?:tmp|home|Users|var|mnt|opt|root)\/)[^\s,;)]+/g;
+
+/** Remove caminhos absolutos do assunto: eles poluem a primeira linha do commit. */
+export function sanitizeSubject(line: string): string {
+  return line
+    .replace(ABSOLUTE_PATH, " ")
+    .replace(/\s*[:–—-]\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function firstMeaningfulLine(text: string): string {
   return (
     text
@@ -63,8 +74,11 @@ export function buildCommitMessage({ paths, lastAssistantText = "" }: CommitMess
   const detectedScope = commonScope(sorted);
   // `docs(docs)` e `test(tests)` são redundantes: o escopo só entra quando acrescenta informação.
   const scope = detectedScope && detectedScope.toLowerCase() !== type ? detectedScope : undefined;
-  const summary = firstMeaningfulLine(lastAssistantText);
-  const subjectText = truncate(summary || `atualiza ${detectedScope ?? "o projeto"}`, 64);
+  const rawSummary = firstMeaningfulLine(lastAssistantText);
+  const summary = sanitizeSubject(rawSummary);
+  // Assunto com menos de duas palavras é ruído (por exemplo, sobra de um caminho).
+  const usable = summary.split(" ").filter((word) => word.length > 1).length >= 2;
+  const subjectText = truncate(usable ? summary : `atualiza ${detectedScope ?? "o projeto"}`, 64);
   const subject = `${TYPES.has(type) ? type : "feat"}${scope ? `(${scope})` : ""}: ${subjectText}`;
 
   const listed = sorted.slice(0, 10).map((path) => `- ${path}`);
