@@ -14,10 +14,13 @@ const OPERATION_MARKERS: Record<string, string> = {
 };
 
 export class Git {
-  constructor(
-    private readonly pi: ExtensionAPI,
-    readonly cwd: string,
-  ) {}
+  private readonly pi: ExtensionAPI;
+  readonly cwd: string;
+
+  constructor(pi: ExtensionAPI, cwd: string) {
+    this.pi = pi;
+    this.cwd = cwd;
+  }
 
   private async run(args: string[], timeout = 30_000): Promise<RunResult> {
     const result = await this.pi.exec("git", args, { cwd: this.cwd, timeout });
