@@ -25,6 +25,7 @@ master (produção)  ◄── homolog (homologação)  ◄── dev (desenvolv
 | `/commit [mensagem]` | Prepara tudo e commita; sem mensagem, gera a mensagem a partir do último texto do assistente e dos arquivos preparados. |
 | `/push` | `git push -u origin HEAD`; branch protegida pede confirmação. |
 | `/pr` | Abre PR com `gh` na base de origem da feature (ou `prBase`). |
+| `/merge [--merge\|--rebase\|--admin]` | Mergeia o PR da branch atual (squash por padrão), volta para a base, faz `pull --ff-only` e apaga a branch local. |
 | `/gitflow` | Mostra branch, base, configuração e o que está pendente para o próximo checkpoint. |
 
 ## Commit automático em checkpoints
@@ -43,6 +44,20 @@ Ao final de cada execução do agente (`agent_settled`), se a branch casar com
 
 Para commitar tudo, inclusive alterações anteriores à sessão, use `/commit`
 (a extensão mostra a lista e pede confirmação).
+
+## Merge do PR
+
+`/merge` procura o PR aberto da branch atual com `gh`, pede confirmação mostrando
+número, base e estratégia, e então:
+
+1. `gh pr merge <n> --squash --delete-branch` (ou `--merge`/`--rebase`, conforme a flag);
+2. volta para a base do PR e roda `git pull --ff-only`;
+3. apaga a branch local já mergeada e atualiza a linha de status.
+
+Merge em `homolog` ou na produção aparece como "Merge sensível". `--admin` só é
+necessário quando existir proteção de branch exigindo revisão — e, no GitHub, o
+autor não consegue aprovar o próprio PR, então em fluxo solo a proteção deve
+pedir PR sem exigir revisão, ou permitir bypass de admin.
 
 ## Travas
 

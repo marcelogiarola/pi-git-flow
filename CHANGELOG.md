@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-04
+
+- Novo `/merge`: mergeia o PR da branch atual (squash por padrão), confirma antes,
+  volta para a base, sincroniza e apaga a branch local.
+
 ## [0.1.0] - 2026-12-04
 
 - Primeira versão: `/feature`, `/commit`, `/push`, `/pr` e `/gitflow`.

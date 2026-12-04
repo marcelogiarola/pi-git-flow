@@ -353,6 +353,84 @@ async function runPr(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: Sess
   ctx.ui.notify(`git-flow: falha ao abrir PR: ${tail(create.stderr || create.stdout)}`, "error");
 }
 
+async function runMerge(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext, state: SessionState): Promise<void> {
+  const git = new Git(pi, state.cwd);
+  if (!(await git.isRepo())) {
+    ctx.ui.notify("git-flow: o diretório atual não é um repositório git.", "error");
+    return;
+  }
+  const branch = await git.currentBranch();
+  if (!branch) {
+    ctx.ui.notify("git-flow: HEAD destacado; faça checkout da branch da tarefa antes.", "error");
+    return;
+  }
+
+  const protectedList = protectedBranchesFor(state.config, state.productionBranch);
+  if (protectedList.includes(branch)) {
+    ctx.ui.notify(`git-flow: ${branch} é protegida; abra o PR a partir de uma branch de feature.`, "error");
+    return;
+  }
+
+  const gh = await pi.exec("gh", ["--version"]);
+  if (gh.code !== 0) {
+    ctx.ui.notify("git-flow: GitHub CLI (gh) não encontrado no PATH.", "error");
+    return;
+  }
+  if (!(await git.upstream())) {
+    ctx.ui.notify(`git-flow: ${branch} não tem upstream; rode /push antes.`, "warning");
+    return;
+  }
+
+  const view = await pi.exec("gh", ["pr", "view", "--json", "number,url,title,baseRefName,state", "--head", branch], {
+    cwd: state.cwd,
+    timeout: 60_000,
+  });
+  if (view.code !== 0) {
+    ctx.ui.notify(`git-flow: nenhum PR aberto para ${branch}; rode /pr antes.`, "warning");
+    return;
+  }
+
+  let pr: { number: number; url: string; title: string; baseRefName: string; state: string };
+  try {
+    pr = JSON.parse(view.stdout) as typeof pr;
+  } catch {
+    ctx.ui.notify("git-flow: não consegui ler os dados do PR.", "error");
+    return;
+  }
+  if (pr.state !== "OPEN") {
+    ctx.ui.notify(`git-flow: o PR #${pr.number} está ${pr.state.toLowerCase()}.`, "warning");
+    return;
+  }
+
+  const strategy = /--merge\b/.test(args) ? "merge" : /--rebase\b/.test(args) ? "rebase" : "squash";
+  const useAdmin = /--admin\b/.test(args);
+  const sensitive = pr.baseRefName === state.productionBranch || pr.baseRefName === state.config.homologBranch;
+
+  const proceed = await ctx.ui.confirm(
+    sensitive ? "Merge sensível" : "Merge do PR",
+    `PR #${pr.number} → ${pr.baseRefName} (${strategy}${useAdmin ? ", --admin" : ""})\n\n${pr.title}`,
+  );
+  if (!proceed) return;
+
+  const mergeArgs = ["pr", "merge", String(pr.number), `--${strategy}`, "--delete-branch"];
+  if (useAdmin) mergeArgs.push("--admin");
+  const result = await pi.exec("gh", mergeArgs, { cwd: state.cwd, timeout: 180_000 });
+  if (result.code !== 0) {
+    ctx.ui.notify(`git-flow: merge falhou: ${tail(result.stderr || result.stdout)}`, "error");
+    return;
+  }
+
+  const switched = await git.switchTo(pr.baseRefName);
+  const pulled = switched.ok ? await git.pull() : switched;
+  if (switched.ok) await git.deleteLocalBranch(branch);
+  state.baseline = await captureBaseline(git);
+  await refreshStatus(pi, ctx, state);
+
+  const base = switched.ok ? pr.baseRefName : branch;
+  const sync = switched.ok ? (pulled.ok ? "sincronizada" : `pull falhou: ${tail(pulled.stderr || pulled.stdout, 160)}`) : "troca de branch falhou";
+  ctx.ui.notify(`git-flow: PR #${pr.number} mergeado (${strategy}). Agora em ${base} (${sync}).`, "info");
+}
+
 async function runStatus(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: SessionState): Promise<void> {
   const git = new Git(pi, state.cwd);
   const lines: string[] = [];
@@ -451,6 +529,11 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("pr", {
     description: "Abre PR no GitHub com gh (base: origem da feature ou prBase)",
     handler: async (_args, ctx) => runPr(pi, ctx, state),
+  });
+
+  pi.registerCommand("merge", {
+    description: "Mergeia o PR da branch atual (squash por padrão; aceita --merge, --rebase, --admin)",
+    handler: async (args, ctx) => runMerge(pi, args, ctx, state),
   });
 
   pi.registerCommand("gitflow", {

@@ -118,6 +118,18 @@ export class Git {
     return this.run(["switch", "-c", branch, base]);
   }
 
+  async switchTo(branch: string): Promise<RunResult> {
+    return this.run(["switch", branch]);
+  }
+
+  async pull(): Promise<RunResult> {
+    return this.run(["pull", "--ff-only"], 120_000);
+  }
+
+  async deleteLocalBranch(branch: string): Promise<RunResult> {
+    return this.run(["branch", "-d", branch]);
+  }
+
   async revParse(ref: string): Promise<string | undefined> {
     const result = await this.run(["rev-parse", "--short", ref]);
     return result.ok && result.stdout ? result.stdout : undefined;

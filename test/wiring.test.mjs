@@ -96,7 +96,7 @@ async function bootstrap(pi, ctx) {
 test('registra os cinco comandos e a trava', async () => {
   const pi = fakePi();
   extension(pi);
-  assert.deepEqual([...pi.commands.keys()].sort(), ['commit', 'feature', 'gitflow', 'pr', 'push']);
+  assert.deepEqual([...pi.commands.keys()].sort(), ['commit', 'feature', 'gitflow', 'merge', 'pr', 'push']);
   assert.equal(pi.handlers.get('agent_settled')?.length, 1);
   assert.equal(pi.handlers.get('tool_call')?.length, 1);
 });
@@ -229,4 +229,25 @@ test('/commit sem alterações avisa e não cria commit', async () => {
 
   assert.equal(await git(cwd, 'rev-list', '--count', 'HEAD'), before);
   assert.ok(ctx.notes.some((note) => /nada para commitar/.test(note.message)));
+});
+
+test('/merge recusa branch protegida', async () => {
+  const cwd = await makeRepo();
+  const pi = fakePi();
+  extension(pi);
+  const ctx = fakeCtx(cwd);
+  await bootstrap(pi, ctx);
+  await pi.commands.get('merge').handler('', ctx);
+  assert.ok(ctx.notes.some((note) => /protegida/.test(note.message)));
+});
+
+test('/merge exige upstream', async () => {
+  const cwd = await makeRepo();
+  const pi = fakePi();
+  extension(pi);
+  const ctx = fakeCtx(cwd);
+  await bootstrap(pi, ctx);
+  await pi.commands.get('feature').handler('merge sem push', ctx);
+  await pi.commands.get('merge').handler('', ctx);
+  assert.ok(ctx.notes.some((note) => /não tem upstream/.test(note.message)));
 });
